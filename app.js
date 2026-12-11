@@ -96,10 +96,25 @@ function addFavourite(place, label, icon) {
     saveFavourites(list);
 }
 
-function removeFavourite(index) {
+/** Remove a favourite and offer Undo, which puts it back in the same position */
+function removeFavourite(index, message) {
     var list = loadFavourites();
-    list.splice(index, 1);
+    var removed = list.splice(index, 1)[0];
     saveFavourites(list);
+    if (!removed) return;
+    showToast(message, null, { label: 'Undo', onClick: function() {
+        var current = loadFavourites();
+        var exists = current.some(function(f) {
+            return Math.abs(f.lat - removed.lat) < 0.0001 && Math.abs(f.lng - removed.lng) < 0.0001;
+        });
+        if (!exists) {
+            current.splice(Math.min(index, current.length), 0, removed);
+            saveFavourites(current);
+        }
+        if ($('fav-modal').style.display === 'flex') showFavModal();
+        updateFavButtonState();
+        showToast('Favourite restored');
+    }});
 }
 
 // Track the last destination for the "save to fav" button
@@ -110,14 +125,27 @@ var lastRouteDest = null;
 // ══════════════════════════════════════════════════════════════
 
 var toastTimer = null;
-function showToast(msg, type) {
+// action: optional { label, onClick } button (e.g. Undo); toasts with an action stay 5s instead of 3s
+function showToast(msg, type, action) {
     var el = $('toast');
     el.textContent = msg;
-    el.className = 'toast show' + (type ? ' ' + type : '');
+    if (action) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'toast-action';
+        btn.textContent = action.label;
+        btn.onclick = function() {
+            clearTimeout(toastTimer);
+            el.className = 'toast';
+            action.onClick();
+        };
+        el.appendChild(btn);
+    }
+    el.className = 'toast show' + (type ? ' ' + type : '') + (action ? ' has-action' : '');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function() {
         el.className = 'toast';
-    }, 3000);
+    }, action ? 5000 : 3000);
 }
 
 // ══════════════════════════════════════════════════════════════
@@ -319,9 +347,8 @@ function showFavModal() {
                 '</button>';
 
             el.querySelector('.icon-btn').addEventListener('click', function() {
-                removeFavourite(idx);
+                removeFavourite(idx, 'Favourite removed');
                 showFavModal(); // re-render
-                showToast('Favourite removed');
             });
 
             container.appendChild(el);
@@ -384,8 +411,7 @@ function promptSaveFavourite() {
     });
 
     if (favIdx >= 0) {
-        removeFavourite(favIdx);
-        showToast('Removed from favourites');
+        removeFavourite(favIdx, 'Removed from favourites');
         updateFavButtonState();
         return;
     }
@@ -659,9 +685,19 @@ document.addEventListener('DOMContentLoaded', function() {
         $('recent-modal').style.display = 'none';
     });
     $('clear-recent-btn').addEventListener('click', function() {
+        var cleared = loadRecent();
         saveRecent([]);
         $('recent-list').innerHTML = '<p class="empty-state">No recent destinations</p>';
-        showToast('Recent destinations cleared');
+        showToast('Recent destinations cleared', null, { label: 'Undo', onClick: function() {
+            // Keep anything added since the clear, then the restored entries
+            var added = loadRecent();
+            var merged = added.concat(cleared.filter(function(r) {
+                return !added.some(function(a) { return a.placeId === r.placeId; });
+            })).slice(0, MAX_RECENT);
+            saveRecent(merged);
+            if ($('recent-modal').style.display !== 'none') showRecentModal();
+            showToast('Recent destinations restored');
+        }});
     });
 
     // ── Favourites modal ──

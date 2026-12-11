@@ -760,6 +760,27 @@ body {
     transform: translateX(-50%) translateY(0);
 }
 
+/* Toast with an action button (Undo) */
+.toast.has-action {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    padding: 0.3rem 0.5rem 0.3rem 1.5rem;
+}
+
+.toast-action {
+    min-height: 48px;
+    padding: 0 1rem;
+    background: none;
+    border: none;
+    color: #a8e6cf; /* lighter than --primary so the label reaches 4.5:1 on the dark glass */
+    font: inherit;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    cursor: pointer;
+}
+
 .toast.error {
     border-color: var(--danger);
 }
