@@ -72,14 +72,20 @@ function initMap() {
 //  Geolocation
 // ══════════════════════════════════════════════════════════════
 
-function centerOnUser() {
-    if (!navigator.geolocation) return;
+/** Centre the map on the user. notify: show a toast when location is unavailable (user-initiated calls). */
+function centerOnUser(notify) {
+    if (!navigator.geolocation) {
+        if (notify) showToast('Location is not available on this device', 'error');
+        return;
+    }
     navigator.geolocation.getCurrentPosition(function(pos) {
         var loc = [pos.coords.latitude, pos.coords.longitude];
         map.setView(loc, 14);
         updateUserMarker(loc);
-    }, function() {
-        // Geolocation denied -- stay at default
+    }, function(err) {
+        if (!notify) return; // stay at the default view on startup
+        showToast(err.code === 1 ? 'Location access is off. Allow it to centre the map on you.'
+                                 : 'Could not find your location. Try again.', 'error');
     }, { enableHighAccuracy: true, timeout: 8000 });
 }
 
@@ -136,21 +142,41 @@ function searchPlaces(query, field) {
         bounded: '0'
     });
 
+    showSearchStatus('Searching…');
+
     fetch(url, {
         signal: controller.signal,
         headers: { 'Accept-Language': 'en' }
     })
-    .then(function(res) { return res.json(); })
+    .then(function(res) {
+        if (!res.ok) throw new Error('Search failed: ' + res.status);
+        return res.json();
+    })
     .then(function(results) {
         if (!results || results.length === 0) {
-            hideSearchResults();
+            showSearchStatus('No places found for "' + query.trim() + '"');
             return;
         }
         showSearchResults(results);
     })
     .catch(function(err) {
-        if (err.name !== 'AbortError') hideSearchResults();
+        if (err.name !== 'AbortError') {
+            showSearchStatus("Can't reach the map search. Check your connection.", true);
+        }
     });
+}
+
+/** Show a single status line (searching, no results, error) in the results dropdown */
+function showSearchStatus(text, isError) {
+    hideSuggestionsPanel();
+    var container = $('search-results');
+    container.innerHTML = '';
+    var row = document.createElement('div');
+    row.className = 'search-status' + (isError ? ' error' : '');
+    row.setAttribute('role', 'status');
+    row.textContent = text;
+    container.appendChild(row);
+    container.style.display = 'block';
 }
 
 function showSearchResults(results) {
@@ -355,8 +381,6 @@ function _fetchRoute(originLatLng, destLatLng, destName, destAddress) {
         annotations: 'false'
     });
 
-    // OSRM doesn't support avoid options directly, but we include the preference
-    // for future use with a custom OSRM instance
     var url = OSRM_URL + '/route/v1/driving/' + coords + '?' + params;
 
     fetch(url)
@@ -502,29 +526,32 @@ function startNavigation() {
 
     var destCoords = lastRouteDest.lat + ',' + lastRouteDest.lng;
     var isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+    var webUrl = 'https://www.google.com/maps/dir/?api=1&destination=' +
+        encodeURIComponent(destCoords) + '&travelmode=driving&dir_action=navigate';
 
-    if (isMobile && /Android/i.test(navigator.userAgent)) {
-        // Android: use google.navigation intent to launch Google Maps navigation directly
-        var navUrl = 'google.navigation:q=' + destCoords + '&mode=d';
-        window.location.href = navUrl;
-    } else if (isMobile) {
-        // iOS: use comgooglemaps scheme, fall back to web URL
-        var iosUrl = 'comgooglemaps://?daddr=' + destCoords + '&directionsmode=driving&navigate=yes';
-        var webUrl = 'https://www.google.com/maps/dir/?api=1&destination=' +
-            encodeURIComponent(destCoords) + '&travelmode=driving&dir_action=navigate';
+    if (isMobile) {
+        // Android: google.navigation intent; iOS: comgooglemaps scheme. Fall back to the web URL
+        // if the page is still in front after a moment (Google Maps app missing or blocked).
+        var appUrl = /Android/i.test(navigator.userAgent)
+            ? 'google.navigation:q=' + destCoords + '&mode=d'
+            : 'comgooglemaps://?daddr=' + destCoords + '&directionsmode=driving&navigate=yes';
 
-        // Try native app first, fall back to web
-        var fallbackTimer = setTimeout(function() {
-            window.open(webUrl, '_blank');
-        }, 1500);
-
-        window.location.href = iosUrl;
-
+        showToast('Opening Google Maps…');
+        var fallbackTimer = null;
         // If the app opened, cancel the fallback
-        window.addEventListener('blur', function onBlur() {
+        var onLeave = function() {
             clearTimeout(fallbackTimer);
-            window.removeEventListener('blur', onBlur);
-        });
+            window.removeEventListener('blur', onLeave);
+        };
+        fallbackTimer = setTimeout(function() {
+            window.removeEventListener('blur', onLeave);
+            if (document.visibilityState !== 'visible') return;
+            showToast("Couldn't open the Google Maps app. Opening directions in the browser.", 'error');
+            window.open(webUrl, '_blank');
+        }, 2000);
+        window.addEventListener('blur', onLeave);
+
+        window.location.href = appUrl;
     } else {
         // Desktop: open Google Maps directions (navigation mode not available on desktop web)
         var gmapUrl = 'https://www.google.com/maps/dir/?api=1&destination=' +
@@ -535,7 +562,10 @@ function startNavigation() {
             gmapUrl += '&origin=' + encodeURIComponent(origin);
         }
 
-        window.open(gmapUrl, '_blank');
+        var opened = window.open(gmapUrl, '_blank');
+        if (!opened) {
+            showToast('Pop-up blocked. Allow pop-ups to open Google Maps.', 'error');
+        }
     }
 }
 

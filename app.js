@@ -19,9 +19,6 @@ function loadPrefs() {
         if (saved) return JSON.parse(saved);
     } catch (e) { /* ignore */ }
     return {
-        avoidTolls: false,
-        avoidHighways: false,
-        avoidFerries: false,
         satelliteView: false
     };
 }
@@ -166,9 +163,6 @@ function closeMenu() {
 }
 
 function syncMenuChecks() {
-    $('tolls-check').className = 'menu-check' + (prefs.avoidTolls ? ' checked' : '');
-    $('highways-check').className = 'menu-check' + (prefs.avoidHighways ? ' checked' : '');
-    $('ferries-check').className = 'menu-check' + (prefs.avoidFerries ? ' checked' : '');
     $('satellite-check').className = 'menu-check' + (prefs.satelliteView ? ' checked' : '');
 }
 
@@ -498,9 +492,18 @@ function initFavAddDialog() {
 //  Event wiring
 // ══════════════════════════════════════════════════════════════
 
+// Dropdown panels sit right under the search bar; track its real height
+function syncBarBottom() {
+    var bar = $('search-bar');
+    if (bar.style.display === 'none') return;
+    document.documentElement.style.setProperty('--bar-bottom', Math.ceil(bar.getBoundingClientRect().bottom) + 'px');
+}
+
 document.addEventListener('DOMContentLoaded', function() {
     // Init map immediately (no API key needed)
     initMap();
+    syncBarBottom();
+    window.addEventListener('resize', syncBarBottom);
 
     var fromDebounce = null;
 
@@ -621,7 +624,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     // ── My location FAB ──
     $('my-location-btn').addEventListener('click', function() {
-        centerOnUser();
+        centerOnUser(true);
         this.classList.add('active');
         var btn = this;
         setTimeout(function() {
@@ -634,21 +637,6 @@ document.addEventListener('DOMContentLoaded', function() {
     $('close-menu-btn').addEventListener('click', closeMenu);
     $('menu-overlay').addEventListener('click', closeMenu);
 
-    $('menu-avoid-tolls').addEventListener('click', function() {
-        prefs.avoidTolls = !prefs.avoidTolls;
-        savePrefs();
-        syncMenuChecks();
-    });
-    $('menu-avoid-highways').addEventListener('click', function() {
-        prefs.avoidHighways = !prefs.avoidHighways;
-        savePrefs();
-        syncMenuChecks();
-    });
-    $('menu-avoid-ferries').addEventListener('click', function() {
-        prefs.avoidFerries = !prefs.avoidFerries;
-        savePrefs();
-        syncMenuChecks();
-    });
     $('menu-satellite').addEventListener('click', function() {
         toggleSatelliteView();
         syncMenuChecks();
